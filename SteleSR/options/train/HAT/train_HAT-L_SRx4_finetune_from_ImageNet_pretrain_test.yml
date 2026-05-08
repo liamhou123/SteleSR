@@ -1,0 +1,150 @@
+# general settings
+name: train_HAT-L_SRx4_finetune_from_ImageNet_pretrain
+model_type: HATModel
+scale: 4
+num_gpu: auto
+manual_seed: 0
+
+# dataset and data loader settings
+datasets:
+  train:
+    name: shibei
+    type: PairedImageDataset
+
+#    dataroot_gt: /homes/hwj/code/PreP-OCR-main/output/stone_generate_256/pure
+#    dataroot_lq: /homes/hwj/code/PreP-OCR-main/output/stone_generate_256/images_LR
+#    dataroot_mask: /homes/hwj/code/PreP-OCR-main/output/stone_generate_256/masks
+#    dataroot_text: /homes/hwj/code/PreP-OCR-main/output/stone_generate_256/texts
+
+    dataroot_gt: /hwj/generate/HR
+    dataroot_lq: /hwj/generate/LR_down
+    dataroot_mask: /hwj/generate/masks
+    dataroot_text: /hwj/generate/text
+
+
+    meta_info_file: ~
+    io_backend:
+      type: disk
+
+    gt_size: 256
+    use_hflip: true
+    use_rot: true
+
+    # data loader
+    use_shuffle: true
+    num_worker_per_gpu: 4
+    batch_size_per_gpu: 2
+    dataset_enlarge_ratio: 1
+    prefetch_mode: ~
+
+  val_1:
+    name: val
+    type: PairedImageDataset
+    dataroot_gt: /homes/hwj/data/finetune/test_patch/test_patch_HR
+    dataroot_lq: /homes/hwj/data/finetune/test_patch/test_patch_LR
+    io_backend:
+      type: disk
+
+# network structures
+network_g:
+  type: HAT
+  upscale: 4
+  in_chans: 3
+  img_size: 64
+  window_size: 16
+  compress_ratio: 3
+  squeeze_factor: 30
+  conv_scale: 0.01
+  overlap_ratio: 0.5
+  img_range: 1.
+  depths: [6, 6, 6, 6, 6, 6,6, 6, 6, 6, 6, 6]
+  embed_dim: 180
+  num_heads: [6, 6, 6, 6, 6, 6,6, 6, 6, 6, 6, 6]
+  mlp_ratio: 2
+  upsampler: 'pixelshuffle'
+  resi_connection: '1conv'
+
+# path
+path:
+  #pretrain_network_g: /homes/hwj/code/BasicSR-master/experiments/pretrained_models/HAT-L_SRx4_ImageNet-pretrain.pth
+  pretrain_network_g: /homes/hwj/code/BasicSR-master/experiments/train_HAT-L_SRx4_finetune_from_ImageNet_pretrain_perceptual_0.01_10000/models/net_g_10000.pth
+  param_key_g: 'params_ema'
+  strict_load_g: false
+  resume_state: ~
+
+# training settings
+train:
+  ema_decay: 0.999
+  optim_g:
+    type: Adam
+    lr: !!float 1e-5
+    weight_decay: 0
+    betas: [0.9, 0.99]
+
+  scheduler:
+    type: MultiStepLR
+    milestones: []
+    gamma: 0.5
+
+  total_iter: 5000
+  warmup_iter: -1  # no warm up
+
+  # losses
+  pixel_opt:
+    type: L1Loss
+    loss_weight: 1.0
+    reduction: mean
+
+  edge_perceptual_opt:
+    type: EdgeAwarePerceptualLoss
+    layer_weights:
+      'conv5_4': 0.0004  # before relu
+      'conv4_4': 0.0004
+      'conv3_4': 0.0008
+    vgg_type: vgg19
+    use_input_norm: true
+    range_norm: false
+    criterion: l1
+    lambda_pix: 0.0005
+    lambda_feat: 1.0
+    edge_method: sobel   # 或 canny
+
+
+  ocr_text_opt:
+    type: OCRTextLoss
+    trocr_path: /homes/hwj/code/BasicSR-master/trocr/cust-data/weights
+    lambda_ce: 0.01       # ← CE 损失权重
+    lambda_kl: 0.01        # ← KL 损失权重
+
+
+# validation settings
+val:
+  val_freq: !!float 1000
+  save_img: false
+  pbar: False
+
+  metrics:
+    psnr:
+      type: calculate_psnr
+      crop_border: 4
+      test_y_channel: true
+      better: higher  # the higher, the better. Default: higher
+    ssim:
+      type: calculate_ssim
+      crop_border: 4
+      test_y_channel: true
+      better: higher  # the higher, the better. Default: higher
+
+# logging settings
+logger:
+  print_freq: 100
+  save_checkpoint_freq: !!float 1000
+  use_tb_logger: true
+  wandb:
+    project: ~
+    resume_id: ~
+
+# dist training settings
+dist_params:
+  backend: nccl
+  port: 29500

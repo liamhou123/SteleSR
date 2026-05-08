@@ -1,0 +1,177 @@
+# GENERATE TIME: Thu Dec  4 16:09:40 2025
+# CMD:
+# basicsr/train.py -opt options/train/HAT/train_HAT-L_SRx4_ImageNet_from_scratch_test.yml
+
+# general settings
+name: train_HAT-L_SRx4_ImageNet_from_scratch
+model_type: HATModel
+scale: 4
+num_gpu: 1
+manual_seed: 0
+
+# dataset and data loader settings
+datasets:
+  train:
+    name: shibei
+    type: ImageNetPairedDataset
+    dataroot_gt: /hwj/石刻数据/HR
+    #dataroot_edge: /hwj/石刻数据/HR_edges
+    dataroot_mask: /hwj/石刻数据/HR_masks_column
+    dataroot_text: /hwj/石刻数据/HR_text
+
+#    dataroot_gt: /homes/hwj/code/PreP-OCR-main/output/stone_randomborder/images
+#    dataroot_edge: /homes/hwj/code/PreP-OCR-main/output/stone_randomborder/edges
+#    dataroot_mask: /homes/hwj/code/PreP-OCR-main/output/stone_randomborder/masks_column
+#    dataroot_text: /homes/hwj/code/PreP-OCR-main/output/stone_randomborder/texts
+
+#    dataroot_gt: /homes/hwj/data/generate_HR/HR
+#    dataroot_edge: /homes/hwj/data/generate_HR/edges
+#    dataroot_mask: /homes/hwj/data/generate_HR/masks
+#    dataroot_text: /homes/hwj/data/generate_HR/texts
+
+#    dataroot_gt: /homes/hwj/data/copy/HR
+#    dataroot_mask: /homes/hwj/data/copy/masks
+#    dataroot_text: /homes/hwj/data/copy/texts
+
+
+    #max_dataset_size: 100   # ← 新增：控制最多使用多少张图像
+
+    io_backend:
+      type: disk
+
+    gt_size: 256
+    use_hflip: ture
+    use_rot: ture
+
+    # data loader
+    use_shuffle: true
+    num_worker_per_gpu: 4
+    batch_size_per_gpu: 2
+    prefetch_mode: ~
+
+  val_1:
+    name: shibei
+    type: PairedImageDataset
+#    dataroot_gt: /homes/hwj/data/finetune/truedata/val/HR_sub
+#    dataroot_lq: /homes/hwj/data/finetune/truedata/val/LR_sub
+    dataroot_gt: /homes/hwj/data/finetune/test_patch/test_patch_HR
+    dataroot_lq: /homes/hwj/data/finetune/test_patch/test_patch_LR
+    io_backend:
+      type: disk
+
+#  val_2:
+#    name: TextSRValDataset
+#    type: PairedImageDataset
+#    dataroot_gt: /home/hwj/data/finetune/truedata/val/HR_text
+#    dataroot_lq: /home/hwj/data/finetune/truedata/val/LR_text
+#    dataroot_text: /home/hwj/data/finetune/truedata/val/val_text  # 验证集文本标签
+#    io_backend:
+#      type: disk
+
+#use_ocr_validation: true  # 控制是否启用OCR验证
+
+# network structures
+network_g:
+  type: HAT
+  upscale: 4
+  in_chans: 3
+  img_size: 32
+  window_size: 16
+  compress_ratio: 3
+  squeeze_factor: 30
+  conv_scale: 0.01
+  overlap_ratio: 0.5
+  img_range: 1.
+  depths: [6, 6, 6, 6, 6, 6,6, 6, 6, 6, 6, 6]
+  embed_dim: 180
+  num_heads: [6, 6, 6, 6, 6, 6,6, 6, 6, 6, 6, 6]
+  mlp_ratio: 2
+  upsampler: 'pixelshuffle'
+  resi_connection: '1conv'
+
+
+# path
+path:
+  pretrain_network_g: /homes/hwj/code/BasicSR-master/experiments/main1/train_HAT-L_SRx4_finetune_from_ImageNet_pretrain_data_loss_5000/models/net_g_10000.pth
+  param_key_g: 'params_ema'
+  strict_load_g: true
+  resume_state: ~
+
+# training settings
+train:
+  ema_decay: 0.999
+  optim_g:
+    type: Adam
+    lr: !!float 1e-5
+    weight_decay: 0
+    betas: [0.9, 0.99]
+
+  scheduler:
+    type: MultiStepLR
+    milestones: []
+    gamma: 0.5
+
+  total_iter: 4000
+  warmup_iter: -1  # no warm up
+
+  # losses
+  pixel_opt:
+    type: L1Loss
+    loss_weight: 1
+    reduction: mean
+
+  edge_perceptual_opt:
+    type: EdgeAwarePerceptualLoss
+    layer_weights:
+      'conv5_4': 0.0004  # before relu
+      'conv4_4': 0.0004
+      'conv3_4': 0.0008
+    vgg_type: vgg19
+    use_input_norm: true
+    range_norm: false
+    criterion: l1
+    lambda_pix: 0.0005
+    lambda_feat: 1.0
+    edge_method: sobel   # 或 canny
+
+
+  ocr_text_opt:
+    type: OCRTextLoss
+    trocr_path: /homes/hwj/code/BasicSR-master/trocr/cust-data/weights
+    #loss_type: ctc_kl      # ← 自己定义一个组合模式（ctc + KL）
+    lambda_ce: 0.001       # ← CE 损失权重
+    lambda_kl: 0.001        # ← KL 损失权重
+
+
+# validation settings
+val:
+  val_freq: !!float 1000
+  save_img: false
+  pbar: False
+  #char_metric_mode: set  # 可选值: set 或 counter
+
+  metrics:
+    psnr:
+      type: calculate_psnr
+      crop_border: 4
+      test_y_channel: true
+      better: higher  # the higher, the better. Default: higher
+    ssim:
+      type: calculate_ssim
+      crop_border: 4
+      test_y_channel: true
+      better: higher  # the higher, the better. Default: higher
+
+# logging settings
+logger:
+  print_freq: 100
+  save_checkpoint_freq: !!float 1000
+  use_tb_logger: true
+  wandb:
+    project: ~
+    resume_id: ~
+
+# dist training settings
+dist_params:
+  backend: nccl
+  port: 29500
